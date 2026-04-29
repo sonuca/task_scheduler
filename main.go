@@ -13,9 +13,11 @@ const defaultPort = "7540"
 
 // main запускает инициализацию БД, маршруты и HTTP-сервер.
 func main() {
-	if err := pkg.InitDB(); err != nil {
+	db, err := pkg.InitDB()
+	if err != nil {
 		log.Fatal(err)
 	}
+	defer db.Close()
 
 	port := os.Getenv("TODO_PORT")
 	if port == "" {

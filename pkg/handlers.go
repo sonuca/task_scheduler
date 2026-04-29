@@ -2,6 +2,7 @@ package pkg
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -19,151 +20,175 @@ func TaskHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		deleteTaskHandler(w, r)
 	default:
-		writeJSON(w, map[string]string{"error": "метод не поддерживается"})
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "метод не поддерживается"})
 	}
 }
 
 // TasksHandler возвращает ближайшие задачи списком.
 func TasksHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, map[string]string{"error": "метод не поддерживается"})
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "метод не поддерживается"})
 		return
 	}
 
 	tasks, err := getTasks(50)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, tasksResponse{Tasks: tasks})
+	writeJSON(w, http.StatusOK, tasksResponse{Tasks: tasks})
 }
 
 // addTaskHandler добавляет новую задачу.
 func addTaskHandler(w http.ResponseWriter, r *http.Request) {
 	var req taskRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, map[string]string{"error": "ошибка чтения запроса"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ошибка чтения запроса"})
 		return
 	}
 	if strings.TrimSpace(req.Title) == "" {
-		writeJSON(w, map[string]string{"error": "не указан заголовок задачи"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "не указан заголовок задачи"})
 		return
 	}
 	date, err := normalizeDateForCreate(req.Date, req.Repeat)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if err := validateRepeatForTask(req.Repeat); err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	id, err := insertTask(date, req.Title, req.Comment, req.Repeat)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": "не удалось сохранить задачу"})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "не удалось сохранить задачу"})
 		return
 	}
-	writeJSON(w, map[string]int64{"id": id})
+	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
 }
 
 // getTaskHandler возвращает задачу по id.
 func getTaskHandler(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	if id == "" {
-		writeJSON(w, map[string]string{"error": "не указан идентификатор"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "не указан идентификатор"})
 		return
 	}
 	task, err := getTaskByID(id)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		if errors.Is(err, ErrTaskNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, task)
+	writeJSON(w, http.StatusOK, task)
 }
 
 // updateTaskHandler обновляет существующую задачу.
 func updateTaskHandler(w http.ResponseWriter, r *http.Request) {
 	var req taskRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, map[string]string{"error": "ошибка чтения запроса"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ошибка чтения запроса"})
 		return
 	}
 	if _, err := validateTaskID(req.ID); err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if strings.TrimSpace(req.Title) == "" {
-		writeJSON(w, map[string]string{"error": "не указан заголовок задачи"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "не указан заголовок задачи"})
 		return
 	}
 	date, err := normalizeDateForCreate(req.Date, req.Repeat)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if err := validateRepeatForTask(req.Repeat); err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if err := updateTask(req.ID, date, req.Title, req.Comment, req.Repeat); err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		if errors.Is(err, ErrTaskNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]string{})
+	writeJSON(w, http.StatusOK, map[string]string{})
 }
 
 // deleteTaskHandler удаляет задачу по id.
 func deleteTaskHandler(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	if id == "" {
-		writeJSON(w, map[string]string{"error": "не указан идентификатор"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "не указан идентификатор"})
 		return
 	}
 	if err := deleteTask(id); err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		if errors.Is(err, ErrTaskNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]string{})
+	writeJSON(w, http.StatusOK, map[string]string{})
 }
 
 // TaskDoneHandler отмечает задачу выполненной.
 // Одноразовая задача удаляется, периодическая переносится на следующую дату.
 func TaskDoneHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, map[string]string{"error": "метод не поддерживается"})
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "метод не поддерживается"})
 		return
 	}
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	if id == "" {
-		writeJSON(w, map[string]string{"error": "не указан идентификатор"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "не указан идентификатор"})
 		return
 	}
 
 	task, err := getTaskByID(id)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		if errors.Is(err, ErrTaskNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
 	if strings.TrimSpace(task.Repeat) == "" {
 		if err := deleteTask(id); err != nil {
-			writeJSON(w, map[string]string{"error": err.Error()})
+			if errors.Is(err, ErrTaskNotFound) {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, map[string]string{})
+		writeJSON(w, http.StatusOK, map[string]string{})
 		return
 	}
 
 	next, err := NextDate(time.Now(), task.Date, task.Repeat)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	if err := updateTaskDate(id, next); err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		if errors.Is(err, ErrTaskNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]string{})
+	writeJSON(w, http.StatusOK, map[string]string{})
 }
 
 // NextDateHandler обертка для ручной проверки расчета следующей даты.

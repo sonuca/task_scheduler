@@ -6,15 +6,24 @@ import (
 	"strconv"
 )
 
+// ErrTaskNotFound помечает ситуацию, когда задача не найдена.
+var ErrTaskNotFound = errors.New("задача не найдена")
+
+func mustDB() (*sql.DB, error) {
+	if db == nil {
+		return nil, errors.New("database not initialized")
+	}
+	return db, nil
+}
+
 // insertTask создает задачу и возвращает ее id.
 func insertTask(date, title, comment, repeat string) (int64, error) {
-	db, err := sql.Open("sqlite", getDBPath())
+	conn, err := mustDB()
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close()
 
-	res, err := db.Exec(
+	res, err := conn.Exec(
 		`INSERT INTO scheduler (date, title, comment, repeat) VALUES (?, ?, ?, ?)`,
 		date, title, comment, repeat,
 	)
@@ -30,13 +39,12 @@ func insertTask(date, title, comment, repeat string) (int64, error) {
 
 // getTasks возвращает список задач, отсортированный по дате.
 func getTasks(limit int) ([]taskItem, error) {
-	db, err := sql.Open("sqlite", getDBPath())
+	conn, err := mustDB()
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
 
-	rows, err := db.Query(
+	rows, err := conn.Query(
 		`SELECT id, date, title, comment, repeat FROM scheduler ORDER BY date, id LIMIT ?`,
 		limit,
 	)
@@ -78,19 +86,18 @@ func getTaskByID(rawID string) (taskItem, error) {
 		return taskItem{}, err
 	}
 
-	db, err := sql.Open("sqlite", getDBPath())
+	conn, err := mustDB()
 	if err != nil {
 		return taskItem{}, err
 	}
-	defer db.Close()
 
 	var task taskItem
-	err = db.QueryRow(
+	err = conn.QueryRow(
 		`SELECT id, date, title, comment, repeat FROM scheduler WHERE id = ?`, id,
 	).Scan(&task.ID, &task.Date, &task.Title, &task.Comment, &task.Repeat)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return taskItem{}, errors.New("задача не найдена")
+			return taskItem{}, ErrTaskNotFound
 		}
 		return taskItem{}, err
 	}
@@ -104,13 +111,12 @@ func updateTask(rawID, date, title, comment, repeat string) error {
 		return err
 	}
 
-	db, err := sql.Open("sqlite", getDBPath())
+	conn, err := mustDB()
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 
-	res, err := db.Exec(
+	res, err := conn.Exec(
 		`UPDATE scheduler SET date = ?, title = ?, comment = ?, repeat = ? WHERE id = ?`,
 		date, title, comment, repeat, id,
 	)
@@ -122,7 +128,7 @@ func updateTask(rawID, date, title, comment, repeat string) error {
 		return err
 	}
 	if count == 0 {
-		return errors.New("задача не найдена")
+		return ErrTaskNotFound
 	}
 	return nil
 }
@@ -134,13 +140,12 @@ func updateTaskDate(rawID, nextDate string) error {
 		return err
 	}
 
-	db, err := sql.Open("sqlite", getDBPath())
+	conn, err := mustDB()
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 
-	res, err := db.Exec(`UPDATE scheduler SET date = ? WHERE id = ?`, nextDate, id)
+	res, err := conn.Exec(`UPDATE scheduler SET date = ? WHERE id = ?`, nextDate, id)
 	if err != nil {
 		return err
 	}
@@ -149,7 +154,7 @@ func updateTaskDate(rawID, nextDate string) error {
 		return err
 	}
 	if count == 0 {
-		return errors.New("задача не найдена")
+		return ErrTaskNotFound
 	}
 	return nil
 }
@@ -161,13 +166,12 @@ func deleteTask(rawID string) error {
 		return err
 	}
 
-	db, err := sql.Open("sqlite", getDBPath())
+	conn, err := mustDB()
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 
-	res, err := db.Exec(`DELETE FROM scheduler WHERE id = ?`, id)
+	res, err := conn.Exec(`DELETE FROM scheduler WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
@@ -176,7 +180,7 @@ func deleteTask(rawID string) error {
 		return err
 	}
 	if count == 0 {
-		return errors.New("задача не найдена")
+		return ErrTaskNotFound
 	}
 	return nil
 }
