@@ -16,33 +16,33 @@ import (
 // SigninHandler проверяет пароль и выдает JWT-токен.
 func SigninHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, map[string]string{"error": "метод не поддерживается"})
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "метод не поддерживается"})
 		return
 	}
 
 	pass := os.Getenv("TODO_PASSWORD")
 	if strings.TrimSpace(pass) == "" {
-		writeJSON(w, map[string]string{"error": "пароль не задан"})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "пароль не задан"})
 		return
 	}
 
 	var req signinRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, map[string]string{"error": "ошибка чтения запроса"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ошибка чтения запроса"})
 		return
 	}
 	if req.Password != pass {
-		writeJSON(w, map[string]string{"error": "неверный пароль"})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "неверный пароль"})
 		return
 	}
 
 	token, err := makeToken(pass)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": "не удалось создать токен"})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "не удалось создать токен"})
 		return
 	}
 
-	writeJSON(w, map[string]string{"token": token})
+	writeJSON(w, http.StatusOK, map[string]string{"token": token})
 }
 
 // Auth — middleware для проверки cookie token.

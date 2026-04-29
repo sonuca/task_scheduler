@@ -10,6 +10,8 @@ import (
 
 const dbFile = "scheduler.db"
 
+var db *sql.DB
+
 // getDBPath возвращает путь к файлу БД.
 func getDBPath() string {
 	// Если указан TODO_DBFILE, используем его как путь к БД
@@ -21,14 +23,13 @@ func getDBPath() string {
 }
 
 // InitDB создает файл БД, таблицу и индекс при первом запуске.
-func InitDB() error {
+func InitDB() (*sql.DB, error) {
 	dbPath := getDBPath()
 
-	db, err := sql.Open("sqlite", dbPath)
+	conn, err := sql.Open("sqlite", dbPath)
 	if err != nil {
-		return fmt.Errorf("failed to open database: %w", err)
+		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
-	defer db.Close()
 
 	createTable := `
 CREATE TABLE IF NOT EXISTS scheduler (
@@ -39,15 +40,18 @@ CREATE TABLE IF NOT EXISTS scheduler (
 	repeat VARCHAR(128) NOT NULL DEFAULT ""
 );`
 
-	if _, err = db.Exec(createTable); err != nil {
-		return fmt.Errorf("failed to create scheduler table: %w", err)
+	if _, err = conn.Exec(createTable); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("failed to create scheduler table: %w", err)
 	}
 
 	// Индекс ускоряет выборку задач по дате
 	createIndex := `CREATE INDEX IF NOT EXISTS scheduler_date_idx ON scheduler(date);`
-	if _, err = db.Exec(createIndex); err != nil {
-		return fmt.Errorf("failed to create date index: %w", err)
+	if _, err = conn.Exec(createIndex); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("failed to create date index: %w", err)
 	}
 
-	return nil
+	db = conn
+	return db, nil
 }
